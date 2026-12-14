@@ -9,11 +9,11 @@ importers:
   .:
     dependencies:
       '@interop/data-integrity-core':
-        specifier: ^8.14.0
-        version: 8.14.0
+        specifier: ^8.15.0
+        version: 8.15.0
       '@interop/did-io':
         specifier: ^4.3.0
-        version: 4.3.0(@interop/data-integrity-core@8.14.0)
+        version: 4.3.0(@interop/data-integrity-core@8.15.0)
       '@interop/ed25519-verification-key':
         specifier: ^8.3.0
         version: 8.3.0
@@ -178,6 +178,10 @@ packages:
 
   '@interop/data-integrity-core@8.14.0':
     resolution: {integrity: sha512-APxgtydewONmJi8Xex/RhrN7YUL5gYVFzu+ahy3xrH+ClBa2jjf7ZVzfRzasH4JSP6CJWFhUC86ttrG8HRviYQ==}
+    engines: {node: '>=24.0'}
+
+  '@interop/data-integrity-core@8.15.0':
+    resolution: {integrity: sha512-6HAaY0sWMe3WGZppby+6SoQ5B5ASo/kVzCei2UpV/kUklq3OXDPAR6195PdNVRCCvDSQjIhpzZH86/5/Gv1IOA==}
     engines: {node: '>=24.0'}
 
   '@interop/did-io@4.3.0':
@@ -1216,9 +1220,13 @@ snapshots:
     dependencies:
       '@scure/base': 2.5.1
 
-  '@interop/did-io@4.3.0(@interop/data-integrity-core@8.14.0)':
+  '@interop/data-integrity-core@8.15.0':
     dependencies:
-      '@interop/data-integrity-core': 8.14.0
+      '@scure/base': 2.5.1
+
+  '@interop/did-io@4.3.0(@interop/data-integrity-core@8.15.0)':
+    dependencies:
+      '@interop/data-integrity-core': 8.15.0
       '@interop/lru-memoize': 4.0.3
 
   '@interop/ecdsa-multikey@3.1.0':
