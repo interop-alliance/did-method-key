@@ -1,6 +1,6 @@
 # @interop/did-method-key ChangeLog
 
-## 7.6.0 - TBD
+## 7.6.0 - 2026-12-14
 
 ### Added
 
