@@ -5,8 +5,9 @@
 - A `did:key` method driver, forked from `@digitalbazaar/did-method-key` to
   `@interop/did-method-key`.
 - TypeScript, built with `tsc`; tested with Vitest (Node) and Playwright (browser).
-- Supports Ed25519VerificationKey2020 / Multikey verification keys and
-  X25519KeyAgreementKey2019/2020 key agreement keys. BLS and
+- Supports Ed25519VerificationKey2020 / Multikey verification keys,
+  X25519KeyAgreementKey2019/2020 key agreement keys, and ML-DSA-44/65/87
+  Multikey verification keys (through a registered `MldsaKeyPairClass`). BLS and
   Ed25519VerificationKey2018 are not supported.
 
 ## Architecture
@@ -14,11 +15,17 @@
 ### The driver is suite-agnostic
 
 `DidKeyDriver` does not import any verification suite. Callers register suites at
-runtime via `use({ multibaseMultikeyHeader, fromMultibase })`, which maps a
-4-character multibase prefix (e.g. `z6Mk` for ed25519, `zDna` for ecdsa, `z6LS`
-for x25519) to a `fromMultibase` deserializer. Resolution (`get()`) reads the
-prefix off the DID, looks up the registered deserializer, and fails with
-"Unsupported multibaseMultikeyHeader" if none is registered. This means the
+runtime via `use({ keyPairClass })` or the lower-level
+`use({ multibaseMultikeyHeader, fromMultibase })`. Either form maps a multibase
+prefix (e.g. `z6Mk` for ed25519, `zDna` for ecdsa, `z6LS` for x25519, `ukC` for
+ML-DSA-44) to a `fromMultibase` deserializer. A `keyPairClass` exposes a static
+`multibaseHeader`, or a static `multibaseHeaders` array for a suite that covers
+several key types. All headers of such a suite share one registry entry, and
+`generate()` counts it as one suite when deciding whether `keyType` is required.
+Resolution (`get()`) matches the registered headers as prefixes of the
+`publicKeyMultibase` (longest wins), so headers may be any length. It fails with
+"Unsupported multibaseMultikeyHeader" (showing the first 4 characters) if none
+matches. This means the
 package has no opinion about key types beyond what the consumer wires up; the
 suite's own `.export()` output determines the verification method `type` and
 `@context` that land in the DID document.
@@ -53,21 +60,43 @@ contexts, verification-method `type`, and presence/absence of `keyAgreement`.
   `publicKeyToDidDoc`, `publicMethodFor`, `computeId`, and the private
   `_keyPairToDidDocument`.
 - `helpers.ts` — pure helpers for DID/key-id construction, context assembly,
-  key-agreement derivation, and the multibase header lookup. This is the only
-  module that imports a concrete suite
+  key-agreement derivation, the multibase header lookup, the registered key type
+  prefix lookup (`findRegisteredKeyType`), and the key id fragment
+  (`getKeyIdFragment`). This is the only module that imports a concrete suite
   (`@interop/x25519-key-agreement-key`, for KAK derivation).
 - `util.ts` — `createFromMultibase`, an adapter that wraps a suite exposing a
   static `fromFingerprint()` so it satisfies the `fromMultibase` contract.
-- `types.ts` — shared `DidDocument`, `VerificationMethod`, and `FromMultibase`
-  types. Key-pair instances are intentionally typed `any` (suites are dynamic
+- `types.ts` — shared `DidDocument`, `VerificationMethod`, `FromMultibase`, and
+  `DidKeyFragmentSource` (a key pair that may declare `didKeyFragment`) types.
+  `KeyPairClass` has an optional `multibaseHeader` and an optional
+  `multibaseHeaders`. Key-pair instances are intentionally typed `any` (suites are dynamic
   and duck-typed); `@typescript-eslint/no-explicit-any` is disabled to allow this.
 - `declarations.d.ts` — ambient `declare module` shims for untyped
   `@digitalbazaar/*` packages.
 
+### Suite-declared `didKeyFragment` and ML-DSA DIDs
+
+A key pair that declares a `didKeyFragment` property gets that value as the
+fragment of its verification method id. Without it, the fragment is the
+fingerprint. `getKeyIdFragment()` applies this in `get()`, `generate()`,
+`fromKeyPair()`, `publicKeyToDidDoc()` and `computeId()`. `fromKeyPair()` needs
+no prior `use()` call for this, since the instance carries the fragment.
+
+ML-DSA-44/65/87 DIDs rely on this. They use the base64url `u` multibase header
+and the fragment `vm` (`did:key:<mb>#vm`), following
+https://github.com/w3c-ccg/did-key-spec/pull/78. The key is several kilobytes,
+so repeating it in the fragment would double the id for no information. The
+suite is `MldsaKeyPairClass` from `@interop/mldsa-multikey`, registered by the
+caller. The DID document has a `Multikey` verification method, the contexts
+`[did/v1, multikey/v1]`, and no `keyAgreement`. A base58btc (`z...`) ML-DSA DID
+does not match the registered `u` prefixes and is rejected as unsupported.
+
 ### keyAgreement-only DIDs
 
-`get()` and `publicKeyToDidDoc()` accept a bare X25519 key agreement key (prefix
-`z6LS`). In that path `getKeyPair()` returns `{ keyPair: null, keyAgreementKeyPair }`
+`get()`, `generate()` and `publicKeyToDidDoc()` accept a bare X25519 key
+agreement key (prefix `z6LS`). `generate()` passes the generated key pair
+through `getKeyPair()`, so a suite that generates an X25519 key yields a
+keyAgreement-only document. In that path `getKeyPair()` returns `{ keyPair: null, keyAgreementKeyPair }`
 and `_keyPairToDidDocument()` builds a document with only a `keyAgreement`
 relationship (no verificationMethod / authentication / assertionMethod).
 
@@ -85,6 +114,10 @@ relationship (no verificationMethod / authentication / assertionMethod).
 - `@digitalbazaar/ed25519-multikey` is a **devDependency**, used only by the
   interop test that asserts the digitalbazaar and `@interop` ed25519 suites
   resolve byte-identical DID documents.
+- `@interop/ecdsa-multikey` is a **devDependency**, used only by the ECDSA
+  `generate()` tests (its `EcdsaKeyPairClass` covers P-256, P-384 and P-521).
+- `@interop/mldsa-multikey` is a **devDependency**, used only by the ML-DSA
+  tests. The driver itself stays suite-agnostic.
 
 ## To-Do / Follow-ups
 

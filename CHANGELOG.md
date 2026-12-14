@@ -1,5 +1,29 @@
 # @interop/did-method-key ChangeLog
 
+## 7.6.0 - TBD
+
+### Added
+
+- ML-DSA-44, ML-DSA-65 and ML-DSA-87 did:key support, through the
+  `MldsaKeyPairClass` of `@interop/mldsa-multikey`. These DIDs use the base64url
+  `u` multibase header and the verification method id `<did>#vm`.
+- `generate()` support for ECDSA (P-256, P-384, P-521), through the
+  `EcdsaKeyPairClass` of `@interop/ecdsa-multikey`. The `curve` option selects
+  the curve.
+- `generate()` support for X25519, through `X25519KeyAgreementKey2020`. The
+  result is a keyAgreement-only DID Document.
+- README: a list of supported key types, and ECDSA and X25519 usage examples.
+- `use({ keyPairClass })` accepts a static `multibaseHeaders` array, for a suite
+  that covers several key types. All its headers share one registry entry.
+- A key pair with a `didKeyFragment` property gets that value as the fragment of
+  its verification method id, in place of the fingerprint.
+
+### Changed
+
+- Registered multibase-multikey headers are matched as prefixes of the
+  `publicKeyMultibase` (longest prefix wins), in place of a fixed 4-character
+  slice. Headers may be any length.
+
 ## 7.5.2 - 2026-11-07
 
 ### Changed

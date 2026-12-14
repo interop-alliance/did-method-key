@@ -4,8 +4,10 @@
 import { describe, it, expect } from 'vitest'
 import * as EcdsaMultikey from '@digitalbazaar/ecdsa-multikey'
 import * as Ed25519Multikey from '@digitalbazaar/ed25519-multikey'
+import { EcdsaKeyPairClass } from '@interop/ecdsa-multikey'
 import { Ed25519VerificationKey } from '@interop/ed25519-verification-key'
 import { X25519KeyAgreementKey2019 } from '@digitalbazaar/x25519-key-agreement-key-2019'
+import { MldsaKeyPairClass } from '@interop/mldsa-multikey'
 import { X25519KeyAgreementKey2020 } from '@interop/x25519-key-agreement-key'
 import { driver } from '../../src/index.js'
 
@@ -505,6 +507,112 @@ describe('did:key method driver', () => {
       expect(error!.message).toContain('Multiple key suites registered')
     })
 
+    it('generates an ECDSA DID document for each curve', async () => {
+      const localDriver = driver()
+      localDriver.use({ keyPairClass: EcdsaKeyPairClass })
+
+      const curves = [
+        { curve: 'P-256', header: 'zDna' },
+        { curve: 'P-384', header: 'z82L' },
+        { curve: 'P-521', header: 'z2J9' }
+      ]
+      for (const { curve, header } of curves) {
+        const { didDocument, keyPairs, methodFor }: any =
+          await localDriver.generate({ curve })
+
+        const did = didDocument.id
+        expect(did.startsWith(`did:key:${header}`)).toBe(true)
+        expect(didDocument['@context']).toEqual([
+          'https://www.w3.org/ns/did/v1',
+          'https://w3id.org/security/multikey/v1'
+        ])
+        expect(didDocument.verificationMethod[0].type).toBe('Multikey')
+        expect(didDocument.keyAgreement).toBeUndefined()
+
+        const verificationKeyPair = methodFor({ purpose: 'assertionMethod' })
+        expect(keyPairs.get(verificationKeyPair.id)).toBeDefined()
+        expect(typeof verificationKeyPair.signer().sign).toBe('function')
+
+        // Generated doc round-trips through resolution.
+        const fetchedDidDoc = await localDriver.get({ did })
+        expect(fetchedDidDoc).toEqual(didDocument)
+      }
+    })
+
+    it('generates a P-256 ECDSA DID document by default', async () => {
+      const localDriver = driver()
+      localDriver.use({ keyPairClass: EcdsaKeyPairClass })
+
+      const { didDocument }: any = await localDriver.generate()
+      expect(didDocument.id).toMatch(/^did:key:zDna/)
+    })
+
+    it('rejects a seed for an ECDSA suite', async () => {
+      const localDriver = driver()
+      localDriver.use({ keyPairClass: EcdsaKeyPairClass })
+
+      await expect(
+        localDriver.generate({ seed: new Uint8Array(32).fill(1) })
+      ).rejects.toThrow('"seed" is not supported')
+    })
+
+    it('generates a keyAgreement-only DID document for X25519', async () => {
+      const localDriver = driver()
+      localDriver.use({ keyPairClass: X25519KeyAgreementKey2020 })
+
+      const { didDocument, keyPairs, methodFor }: any =
+        await localDriver.generate()
+
+      const did = didDocument.id
+      expect(did).toMatch(/^did:key:z6LS/)
+      expect(didDocument['@context']).toEqual([
+        'https://www.w3.org/ns/did/v1',
+        'https://w3id.org/security/suites/x25519-2020/v1'
+      ])
+      expect(didDocument.verificationMethod).toBeUndefined()
+      expect(didDocument.authentication).toBeUndefined()
+      expect(didDocument.assertionMethod).toBeUndefined()
+      expect(didDocument.keyAgreement).toHaveLength(1)
+      expect(didDocument.keyAgreement[0].type).toBe('X25519KeyAgreementKey2020')
+      expect(didDocument.keyAgreement[0].controller).toBe(did)
+
+      const keyAgreementKeyPair = methodFor({ purpose: 'keyAgreement' })
+      expect(keyAgreementKeyPair.id).toBe(didDocument.keyAgreement[0].id)
+      expect(keyAgreementKeyPair.privateKeyMultibase).toBeDefined()
+      expect(keyPairs.get(keyAgreementKeyPair.id)).toBe(keyAgreementKeyPair)
+
+      // Generated doc round-trips through resolution.
+      const fetchedDidDoc = await localDriver.get({ did })
+      expect(fetchedDidDoc).toEqual(didDocument)
+    })
+
+    it('rejects a seed for an X25519 suite', async () => {
+      const localDriver = driver()
+      localDriver.use({ keyPairClass: X25519KeyAgreementKey2020 })
+
+      await expect(
+        localDriver.generate({ seed: new Uint8Array(32).fill(1) })
+      ).rejects.toThrow('"seed" is not supported')
+    })
+
+    it('selects among ed25519, ECDSA and X25519 suites via keyType', async () => {
+      const localDriver = driver()
+      localDriver.use({ keyPairClass: Ed25519VerificationKey })
+      localDriver.use({ keyPairClass: EcdsaKeyPairClass })
+      localDriver.use({ keyPairClass: X25519KeyAgreementKey2020 })
+
+      const ecdsa: any = await localDriver.generate({
+        keyType: EcdsaKeyPairClass,
+        curve: 'P-384'
+      })
+      expect(ecdsa.didDocument.id).toMatch(/^did:key:z82L/)
+
+      const x25519: any = await localDriver.generate({
+        keyType: X25519KeyAgreementKey2020
+      })
+      expect(x25519.didDocument.id).toMatch(/^did:key:z6LS/)
+    })
+
     it('throws when no suite is registered', async () => {
       const localDriver = driver()
       let error
@@ -677,6 +785,128 @@ describe('did:key method driver', () => {
     })
   })
 
+  describe('ML-DSA', () => {
+    // the ML-DSA-44 example DID of the did:key specification
+    const ML_DSA_44_DID =
+      'did:key:ukCSKreMjUYGeZoNFZBqrhWBK8xoKjWUGUK5lbZnAq2SWrQwNvtsyaJbK_kaP6yykHLqELrNWHMVvSCTfVXcuVKgv-Nl-p4yci6u6rfyYGnzwS1QRLTdPd7l__P6FbRaDB_N9WX13wV0cJHFc5Ukqp7P9wg9TN7foWMgmiMamIYw3PMXowAIATwGopYTvK2batwAeZ0GVUBekVPN6cktARxfx8zQtdyD5vjArc8LdeIfTHkJYU4UQ_WzO4-BE9AUvVWwGEXhmBUJoOBOXmaWKc26v3Cbj-Wjh0JU72UHWLt6qXeenySCrhe1xWUn5ym98CrTy5F_sVvw0yKc5On1MNG3KnT45hfJzPuI26djZvITZur1oEql80JRbBUZ7Bu1vEzKQyZ6Eyp4BD1fN1PlItoeKnFwQEE4YxdX9Ch0ohVqY4y7pzHmYl-BvyKa7uQZJPxgaiEWOeHusygNqld4pdKUacUG37Q1lSmmcCzW2x4POMaNDbyUh5s6Ev0ErQyiphNsXIZMP0H4to3ceji8pMzZSY1SvEsqJlPlg7d_21pv11I_OlUs5tVN4egCiC4jvsXTV8dhV3SWF6ni3S8guecbXfqfWD9EVfkW61xig9YkJkfOJUbAsovNb2gy2i_5s87EuAnnSnCGQya_YKC6vieSTLdS0efmZzIVIvh1Ey43mJ_O5zDx1NT9vDHVy_l4-t4YfMBOaH7z2Xx15WVTwg4vsiBGv3uapYguCQCFAV8-UQrOdf_2YYuvZkc5DN8d7SAVlY44HvmSN9V7VbeccpcFwR_9stYx1OLboUV4g57vcVtLmFpy-e4VlRV2YRJVuECflzmjAvKyjjNhJ9t3fbHFEQkRcfD6Tenp0nrzHAXtnDs7djSR6UCVMWGCUOR4HKNM73AwoSx0gmx5gHMHyZOOC6pC7jOryM4CkjH8ZEpsnivksUvmLTZzjLRRAcgq-7pEhssZr4jmIM1hjaLPlQQftDzhsISkZLHY-2bm061OfkDCa6HUGxN2bx8vPKvt_v4N_83KcdbsG3XYTBUTPpJtZrHgL4gnqvqWPkOSBcXIrwYSNxA8KZW9x_IV6glg-HZ4s1BhQCqXwKCMum-xTqRB6PAY7gOi0yAef3mqORjZW9TtB0dsQgFG08szZGtByuO-sts9jKieqeU5EOcwYFY1AGDzJtvFaYYopkQ7i9dyTOuPDf1WXPnTJnJlurmqqEOZyyd8-OL8-IUCjAFvD1dNchOO4yGmQqfkCMBRA1EwuQ1ZjJMy-8hGtiG5BLIJrYuKObiSTQF-D0hTP3aD5PPggSQ4PVNciuBD-4BPzertlnc1UAmiAIPc1U1DCoGvdf0sNyJJoqat0nI1eCUilxZlIbQ3qKfifAslmQDHhdVTo-gzd0Qdj84NmHYYHyBgz-MDbq9E5qL5dFcUfG9d63QF35txa0x0LAvfHpHWO-tE34DFERZi2nRrwj8q323YCQW9DWYRjeKR6bPN2Aajan3veLwouWIVsHBpK_rIokdpAoFyhWvmaHsYCGdvDLKRPC0bEnhlQs2g4Bli3afuD3McEr4cNXPaLxST2Y6zzT20poUSYE5arAe5OCv5DOJJOGQ7aw-HgDwW2afhoHnD5Qb6_jD7MeH7mKH6_kcrSOLikg2fCBVmWAHr2kd4bLqz7Lt05Fb-trz34Hm1skJzEyCYApunbgXQiEQR7z4jMUmqFiXrGaUP2q-fwvDSfOkzvWIQDpDhMZ2_ASJslKSX6eCRp'
+
+    it('should get the DID Document for an ML-DSA-44 DID', async () => {
+      const localDriver = driver()
+      localDriver.use({ keyPairClass: MldsaKeyPairClass })
+
+      const didDocument: any = await localDriver.get({ did: ML_DSA_44_DID })
+      const keyId = `${ML_DSA_44_DID}#vm`
+      expect(didDocument).toEqual({
+        '@context': [
+          'https://www.w3.org/ns/did/v1',
+          'https://w3id.org/security/multikey/v1'
+        ],
+        id: ML_DSA_44_DID,
+        verificationMethod: [
+          {
+            id: keyId,
+            type: 'Multikey',
+            controller: ML_DSA_44_DID,
+            publicKeyMultibase: ML_DSA_44_DID.slice('did:key:'.length)
+          }
+        ],
+        authentication: [keyId],
+        assertionMethod: [keyId],
+        capabilityDelegation: [keyId],
+        capabilityInvocation: [keyId]
+      })
+    })
+
+    it('should resolve the key by its "vm" fragment', async () => {
+      const localDriver = driver()
+      localDriver.use({ keyPairClass: MldsaKeyPairClass })
+
+      const keyId = `${ML_DSA_44_DID}#vm`
+      const key: any = await localDriver.get({ url: keyId })
+      expect(key.id).toBe(keyId)
+      expect(key.type).toBe('Multikey')
+      expect(key['@context']).toBe('https://w3id.org/security/multikey/v1')
+    })
+
+    it('should generate a DID for each parameter set', async () => {
+      const localDriver = driver()
+      localDriver.use({ keyPairClass: MldsaKeyPairClass })
+
+      const headers = {
+        'ML-DSA-44': 'ukC',
+        'ML-DSA-65': 'ukS',
+        'ML-DSA-87': 'uki'
+      }
+      for (const [algorithm, header] of Object.entries(headers)) {
+        const { didDocument, methodFor }: any = await localDriver.generate({
+          algorithm
+        })
+        expect(didDocument.id.startsWith(`did:key:${header}`)).toBe(true)
+        expect(didDocument.keyAgreement).toBeUndefined()
+
+        const keyPair = methodFor({ purpose: 'assertionMethod' })
+        expect(keyPair.id).toBe(`${didDocument.id}#vm`)
+        expect(keyPair.signer().id).toBe(keyPair.didKeySigner().id)
+
+        const resolved = await localDriver.get({ did: didDocument.id })
+        expect(resolved).toEqual(didDocument)
+      }
+    })
+
+    it('should use the "vm" fragment without a prior use() call', async () => {
+      const verificationKeyPair = await MldsaKeyPairClass.generate()
+      const { didDocument }: any = await driver().fromKeyPair({
+        verificationKeyPair
+      })
+      expect(didDocument.verificationMethod[0].id).toBe(`${didDocument.id}#vm`)
+    })
+
+    it('should convert a plain key description to a did doc', async () => {
+      const localDriver = driver()
+      localDriver.use({ keyPairClass: MldsaKeyPairClass })
+
+      const { didDocument }: any = await localDriver.publicKeyToDidDoc({
+        publicKeyDescription: {
+          type: 'Multikey',
+          publicKeyMultibase: ML_DSA_44_DID.slice('did:key:'.length)
+        } as any
+      })
+      expect(didDocument.id).toBe(ML_DSA_44_DID)
+      expect(didDocument.authentication).toEqual([`${ML_DSA_44_DID}#vm`])
+    })
+
+    it('should count a suite with several headers as one suite', async () => {
+      const localDriver = driver()
+      localDriver.use({ keyPairClass: MldsaKeyPairClass })
+      localDriver.use({ keyPairClass: Ed25519VerificationKey })
+
+      const { didDocument }: any = await localDriver.generate({
+        keyType: MldsaKeyPairClass
+      })
+      expect(didDocument.id).toMatch(/^did:key:ukC/)
+
+      let error
+      try {
+        await localDriver.generate()
+      } catch (caughtError) {
+        error = caughtError as Error
+      }
+      expect(error).toBeDefined()
+      expect(error!.message).toContain('Multiple key suites registered')
+    })
+
+    it('should not resolve an ML-DSA DID that is not registered', async () => {
+      let error
+      try {
+        await driver().get({ did: ML_DSA_44_DID })
+      } catch (caughtError) {
+        error = caughtError as Error
+      }
+      expect(error).toBeDefined()
+      expect(error!.message).toContain('Unsupported "multibaseMultikeyHeader"')
+    })
+  })
+
   describe('computeId', () => {
     const keyPair: any = { fingerprint: () => '12345' }
 
@@ -684,6 +914,14 @@ describe('did:key method driver', () => {
       keyPair.id = await didKeyDriver.computeId({ keyPair })
 
       expect(keyPair.id).toBe('did:key:12345#12345')
+    })
+
+    it('should use the fragment the key pair declares', async () => {
+      const id = await didKeyDriver.computeId({
+        keyPair: { fingerprint: () => '12345', didKeyFragment: 'vm' } as any
+      })
+
+      expect(id).toBe('did:key:12345#vm')
     })
   })
 
