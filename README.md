@@ -7,13 +7,45 @@
 
 ## Table of Contents
 
+- [Supported Key Types](#supported-key-types)
 - [Background](#background)
   * [Example DID Document](#example-did-document)
 - [Security](#security)
 - [Install](#install)
 - [Usage](#usage)
+  * [ECDSA](#ecdsa)
+  * [X25519](#x25519)
+  * [ML-DSA](#ml-dsa)
 - [Contribute](#contribute)
 - [License](#license)
+
+## Supported Key Types
+
+The driver itself is suite-agnostic. Each key type is handled by a suite that
+you register with [`use()`](#use).
+
+| Key type | DID prefix | Suite to register | Package |
+| --- | --- | --- | --- |
+| Ed25519 | `did:key:z6Mk` | `Ed25519VerificationKey` | [`@interop/ed25519-verification-key`](https://github.com/interop-alliance/ed25519-verification-key) |
+| ECDSA P-256 | `did:key:zDna` | `EcdsaKeyPairClass` | [`@interop/ecdsa-multikey`](https://github.com/interop-alliance/ecdsa-multikey) |
+| ECDSA P-384 | `did:key:z82L` | `EcdsaKeyPairClass` | `@interop/ecdsa-multikey` |
+| ECDSA P-521 | `did:key:z2J9` | `EcdsaKeyPairClass` | `@interop/ecdsa-multikey` |
+| X25519 (key agreement only) | `did:key:z6LS` | `X25519KeyAgreementKey2020` | [`@interop/x25519-key-agreement-key`](https://github.com/interop-alliance/x25519-key-agreement-key) |
+| ML-DSA-44 | `did:key:ukC` | `MldsaKeyPairClass` | [`@interop/mldsa-multikey`](https://github.com/interop-alliance/mldsa-multikey) |
+| ML-DSA-65 | `did:key:ukS` | `MldsaKeyPairClass` | `@interop/mldsa-multikey` |
+| ML-DSA-87 | `did:key:uki` | `MldsaKeyPairClass` | `@interop/mldsa-multikey` |
+
+All of these support resolution ([`get()`](#get)), [`fromKeyPair()`](#fromkeypair)
+and [`generate()`](#generate). Generating from a `seed` works for Ed25519 and
+ML-DSA. The ECDSA and X25519 suites reject a `seed`.
+
+Verification keys are represented as `Multikey` verification methods. An X25519
+key is represented as an `X25519KeyAgreementKey2020` under `keyAgreement`. The
+older `X25519KeyAgreementKey2019` representation is also accepted by
+[`publicKeyToDidDoc()`](#publickeytodiddoc).
+
+BLS keys and `Ed25519VerificationKey2018` are not supported. Any other suite
+that satisfies the `keyPairClass` contract can be registered the same way.
 
 ## Background
 
@@ -120,7 +152,9 @@ both resolution (`get()`) and generation (`generate()`).
 The preferred form passes a **`keyPairClass`** -- a KeyPair suite class. The
 driver reads the multibase-multikey header, deserializer, and key generator off
 the class, so you never have to look up or hard-code the literal multibase
-prefix:
+prefix. The class exposes a static `multibaseHeader` string. A suite that covers
+several key types exposes a static `multibaseHeaders` array instead, and all its
+headers share one registration:
 
 ```js
 import { driver } from '@interop/did-method-key'
@@ -131,8 +165,12 @@ const didKeyDriver = driver()
 didKeyDriver.use({ keyPairClass: Ed25519VerificationKey })
 ```
 
+A header is matched as a prefix of the `publicKeyMultibase`, and the longest
+registered prefix wins. Headers can be any length. The ed25519 `z6Mk` header has
+4 characters, and the ML-DSA `ukC` header has 3.
+
 For a suite that does not expose the `keyPairClass` contract (no static
-`multibaseHeader`/`from`/`generate`), use the lower-level form: register the
+`multibaseHeader` or `multibaseHeaders`, `from` and `generate`), use the lower-level form: register the
 multibase-multikey header and a `fromMultibase` deserializer directly. Key
 types registered this way support resolution but not `generate()`.
 
@@ -186,6 +224,140 @@ true })`). It is detected by the Ed25519 `z6Mk` multibase-multikey header, so it
 has no effect when set on a non-Ed25519 suite. See [Security](#security) for the
 rationale behind keeping derivation off by default.
 
+### ECDSA
+
+P-256, P-384 and P-521 DIDs are supported through the `EcdsaKeyPairClass` of
+[`@interop/ecdsa-multikey`](https://github.com/interop-alliance/ecdsa-multikey).
+Install that package alongside this one. One registration covers all three
+curves.
+
+```js
+import { driver } from '@interop/did-method-key'
+import { EcdsaKeyPairClass } from '@interop/ecdsa-multikey'
+
+const didKeyDriver = driver()
+didKeyDriver.use({ keyPairClass: EcdsaKeyPairClass })
+
+// P-256 by default
+const { didDocument, methodFor } = await didKeyDriver.generate()
+didDocument.id
+// => 'did:key:zDna...'
+
+// pick another curve with the `curve` option
+const p384 = await didKeyDriver.generate({ curve: 'P-384' })
+p384.didDocument.id
+// => 'did:key:z82L...'
+
+// the generated key pair, e.g. for signing Verifiable Credentials
+const assertionKeyPair = methodFor({ purpose: 'assertionMethod' })
+
+// resolve any ECDSA did:key
+const resolved = await didKeyDriver.get({ did: didDocument.id })
+```
+
+The `curve` option is one of `'P-256'`, `'P-384'` or `'P-521'`. The DID Document
+has a `Multikey` verification method, the contexts
+`https://www.w3.org/ns/did/v1` and `https://w3id.org/security/multikey/v1`, and
+no `keyAgreement`.
+
+ECDSA keys are generated by WebCrypto, which has no deterministic mode. Passing
+a `seed` to `generate()` throws a `TypeError`.
+
+### X25519
+
+An X25519 `did:key` holds a key agreement key only. Register the
+`X25519KeyAgreementKey2020` class of
+[`@interop/x25519-key-agreement-key`](https://github.com/interop-alliance/x25519-key-agreement-key).
+
+```js
+import { driver } from '@interop/did-method-key'
+import { X25519KeyAgreementKey2020 } from '@interop/x25519-key-agreement-key'
+
+const didKeyDriver = driver()
+didKeyDriver.use({ keyPairClass: X25519KeyAgreementKey2020 })
+
+const { didDocument, methodFor } = await didKeyDriver.generate()
+didDocument.id
+// => 'did:key:z6LS...'
+
+// the generated key pair, e.g. for deriving a shared secret
+const keyAgreementKeyPair = methodFor({ purpose: 'keyAgreement' })
+
+const resolved = await didKeyDriver.get({ did: didDocument.id })
+```
+
+The DID Document has a single `keyAgreement` entry of type
+`X25519KeyAgreementKey2020`:
+
+```json
+{
+  "@context": [
+    "https://www.w3.org/ns/did/v1",
+    "https://w3id.org/security/suites/x25519-2020/v1"
+  ],
+  "id": "did:key:z6LSbysY2xFMRpGMhb7tFTLMpeuPRaqaWM1yECx2AtzE3KCc",
+  "keyAgreement": [
+    {
+      "id": "did:key:z6LSbysY2xFMRpGMhb7tFTLMpeuPRaqaWM1yECx2AtzE3KCc#z6LSbysY2xFMRpGMhb7tFTLMpeuPRaqaWM1yECx2AtzE3KCc",
+      "type": "X25519KeyAgreementKey2020",
+      "controller": "did:key:z6LSbysY2xFMRpGMhb7tFTLMpeuPRaqaWM1yECx2AtzE3KCc",
+      "publicKeyMultibase": "z6LSbysY2xFMRpGMhb7tFTLMpeuPRaqaWM1yECx2AtzE3KCc"
+    }
+  ]
+}
+```
+
+It has no `verificationMethod`, `authentication` or `assertionMethod`, so
+`methodFor()` and `publicMethodFor()` throw for any purpose other than
+`keyAgreement`.
+
+Passing a `seed` to `generate()` throws a `TypeError`. To build a DID from a
+known X25519 secret, create the key pair yourself and pass it to
+`fromKeyPair()`:
+
+```js
+const keyAgreementKeyPair = X25519KeyAgreementKey2020.fromRawSecret({ secret })
+const { didDocument } = await didKeyDriver.fromKeyPair({ keyAgreementKeyPair })
+```
+
+### ML-DSA
+
+ML-DSA-44, ML-DSA-65 and ML-DSA-87 DIDs are supported through the
+`MldsaKeyPairClass` of [`@interop/mldsa-multikey`](https://github.com/interop-alliance/mldsa-multikey).
+Install that package alongside this one.
+
+```js
+import { driver } from '@interop/did-method-key'
+import { MldsaKeyPairClass } from '@interop/mldsa-multikey'
+
+const didKeyDriver = driver()
+didKeyDriver.use({ keyPairClass: MldsaKeyPairClass })
+
+const { didDocument } = await didKeyDriver.generate({
+  algorithm: 'ML-DSA-65'
+})
+
+const resolved = await didKeyDriver.get({ did: didDocument.id })
+```
+
+These DIDs follow the
+[did:key spec update](https://github.com/w3c-ccg/did-key-spec/pull/78). The
+multibase encoding is base64url, so the DID starts with `did:key:u`. The
+verification method id is `<did>#vm`. The key is several kilobytes long, and
+repeating it as the fragment would double the size of the id for no gain.
+
+A key pair declares this fragment with a `didKeyFragment` property. Without that
+property, the fragment is the key fingerprint. The fragment applies in `get()`,
+`generate()`, `fromKeyPair()`, `publicKeyToDidDoc()` and `computeId()`.
+`fromKeyPair()` needs no prior `use()` call for this, since the key pair
+instance carries the fragment.
+
+The DID Document has a `Multikey` verification method, the contexts
+`https://www.w3.org/ns/did/v1` and `https://w3id.org/security/multikey/v1`, and
+no `keyAgreement`. A base58btc ML-DSA DID (`did:key:z...`) does not match the
+registered `u` prefixes. It is rejected as unsupported, because the key type
+determines the multibase header.
+
 ### `createFromMultibase()`
 
 This utility function adapts a verification suite that exposes a
@@ -224,9 +396,10 @@ const { didDocument, keyPairs, methodFor } = await didKeyDriver.generate()
 console.log(JSON.stringify(didDocument, null, 2))
 ```
 
-When exactly one suite is registered, `generate()` uses it automatically. If
-more than one is registered, pass `keyType` (a KeyPair class or its multibase
-header) to disambiguate:
+When exactly one suite is registered, `generate()` uses it automatically. A suite
+with several headers counts as one suite. If more than one is registered, pass
+`keyType` (a KeyPair class or its multibase header) to disambiguate. For a class
+with `multibaseHeaders`, the first header selects it:
 
 ```js
 const { didDocument } = await didKeyDriver.generate({
@@ -244,7 +417,14 @@ const { didDocument } = await didKeyDriver.generate({ seed })
 
 The `seed` is passed through to the registered suite's `generate()`, so its
 required length and format are determined by that suite (for ed25519, a 32-byte
-`Uint8Array`).
+`Uint8Array`). The ECDSA and X25519 suites have no deterministic generation and
+throw a `TypeError` when given a `seed`.
+
+Any other option is also passed through to the suite's `generate()`. Examples
+are `curve` for [ECDSA](#ecdsa) and `algorithm` for [ML-DSA](#ml-dsa).
+
+A key agreement suite ([X25519](#x25519)) generates a DID Document with only a
+`keyAgreement` relationship.
 
 Note that `generate()` requires a suite registered via `use({ keyPairClass })`;
 the lower-level `use({ multibaseMultikeyHeader, fromMultibase })` form has no

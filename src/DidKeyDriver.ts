@@ -4,9 +4,11 @@
 import { findVerificationMethod } from '@interop/did-io'
 import {
   addKeyAgreementKeyContext,
+  findRegisteredKeyType,
   getDid,
   getKey,
   getKeyAgreementKeyPair,
+  getKeyIdFragment,
   getKeyPair,
   getMultibaseMultikeyHeader,
   setKeyPairId
@@ -49,7 +51,8 @@ export class DidKeyDriver implements DidMethodDriver {
    *
    * @param options {object} - Options hashmap.
    * @param [options.keyPairClass] {KeyPairClass} - A KeyPair suite class
-   *   exposing static `multibaseHeader`, `from`, and (optionally) `generate`.
+   *   exposing static `multibaseHeader` (or `multibaseHeaders`, for a suite
+   *   that covers several key types), `from`, and (optionally) `generate`.
    * @param [options.multibaseMultikeyHeader] {string} - The multibase-multikey
    *   header to register (lower-level form).
    * @param [options.fromMultibase] {Function} - A function that converts a
@@ -74,20 +77,29 @@ export class DidKeyDriver implements DidMethodDriver {
     enableEncryptionKeyDerivation?: boolean
   } = {}): void {
     if (keyPairClass) {
-      const header = keyPairClass.multibaseHeader
-      if (!(header && typeof header === 'string')) {
+      const headers = keyPairClass.multibaseHeaders ?? [
+        keyPairClass.multibaseHeader
+      ]
+      if (
+        headers.length === 0 ||
+        !headers.every(header => header && typeof header === 'string')
+      ) {
         throw new TypeError('"keyPairClass.multibaseHeader" must be a string.')
       }
       if (typeof keyPairClass.from !== 'function') {
         throw new TypeError('"keyPairClass.from" must be a function.')
       }
-      this._allowedKeyTypes.set(header, {
+      // one registry entry, shared by every header of the suite
+      const registered = {
         fromMultibase: keyPairClass.from,
         generate: keyPairClass.generate
           ? keyPairClass.generate.bind(keyPairClass)
           : undefined,
         enableEncryptionKeyDerivation
-      })
+      }
+      for (const header of headers) {
+        this._allowedKeyTypes.set(header!, registered)
+      }
       return
     }
     if (!(
@@ -109,6 +121,10 @@ export class DidKeyDriver implements DidMethodDriver {
    * Requires a suite registered via `use({ keyPairClass })`, since the
    * lower-level `fromMultibase` registration has no key generator.
    *
+   * A key agreement suite (X25519) generates a keyAgreement-only DID Document.
+   * Any other option (e.g. `curve` for ECDSA, `algorithm` for ML-DSA) is passed
+   * through to the registered suite's `generate()`.
+   *
    * @param options {object} - Options hashmap.
    * @param [options.keyType] {KeyPairClass | string} - Selects which registered
    *   suite to generate with, as either a KeyPair class or its
@@ -117,6 +133,7 @@ export class DidKeyDriver implements DidMethodDriver {
    * @param [options.seed] {Uint8Array} - An optional secret-key seed, passed
    *   through to the registered suite's `generate()` to deterministically
    *   derive the key pair. When omitted, the suite generates a random key pair.
+   *   A suite without deterministic generation (ECDSA, X25519) rejects it.
    * @param [options.keyAgreementKeyPair] {object} - Optional keyAgreement key
    *   pair, passed through to `fromKeyPair()`.
    *
@@ -136,13 +153,17 @@ export class DidKeyDriver implements DidMethodDriver {
     keyAgreementKeyPair?: AbstractKeyPair | IKeyPair
     [key: string]: unknown
   } = {}): Promise<DidGenerationResult> {
+    // a suite that covers several key types has one entry under each header
+    const suiteCount = new Set(this._allowedKeyTypes.values()).size
     let multibaseMultikeyHeader: string | undefined
-    if (keyType) {
+    if (typeof keyType === 'string') {
+      multibaseMultikeyHeader = keyType
+    } else if (keyType) {
       multibaseMultikeyHeader =
-        typeof keyType === 'string' ? keyType : keyType.multibaseHeader
-    } else if (this._allowedKeyTypes.size === 1) {
+        keyType.multibaseHeader ?? keyType.multibaseHeaders?.[0]
+    } else if (suiteCount === 1) {
       ;[multibaseMultikeyHeader] = this._allowedKeyTypes.keys()
-    } else if (this._allowedKeyTypes.size === 0) {
+    } else if (suiteCount === 0) {
       throw new Error('No key suite registered; call "use({keyPairClass})".')
     } else {
       throw new Error(
@@ -162,11 +183,17 @@ export class DidKeyDriver implements DidMethodDriver {
           'register it via "use({keyPairClass})".'
       )
     }
-    const verificationKeyPair = await registered.generate({
+    const generatedKeyPair = await registered.generate({
       seed,
       ...generateOptions
     })
-    return this.fromKeyPair({ verificationKeyPair, keyAgreementKeyPair })
+    // a generated key agreement key (X25519) is not a verification key, so it
+    // becomes the keyAgreement key of a keyAgreement-only DID Document
+    const routed = await getKeyPair({ publicKeyDescription: generatedKeyPair })
+    return this.fromKeyPair({
+      verificationKeyPair: routed.keyPair,
+      keyAgreementKeyPair: routed.keyAgreementKeyPair ?? keyAgreementKeyPair
+    })
   }
 
   /**
@@ -266,8 +293,8 @@ export class DidKeyDriver implements DidMethodDriver {
    * await resolver.get({url: keyId}); // -> public key node
    *
    * @param options {object} - Options hashmap.
-   * @param [options.did] {string} - DID URL or a key id (either an ed25519 key
-   *   or an x25519 key-agreement key id).
+   * @param [options.did] {string} - DID URL or a key id (a verification key
+   *   id, or an x25519 key-agreement key id).
    * @param [options.url] {string} - Alias for the `did` url param, supported
    *   for better readability of invoking code.
    *
@@ -292,7 +319,10 @@ export class DidKeyDriver implements DidMethodDriver {
       value: publicKeyMultibase
     })
 
-    const registered = this._allowedKeyTypes.get(multibaseMultikeyHeader)
+    const registered = findRegisteredKeyType({
+      allowedKeyTypes: this._allowedKeyTypes,
+      publicKeyMultibase
+    })
     if (!registered) {
       throw new Error(
         `Unsupported "multibaseMultikeyHeader", "${multibaseMultikeyHeader}".`
@@ -413,7 +443,10 @@ export class DidKeyDriver implements DidMethodDriver {
       const multibaseMultikeyHeader = getMultibaseMultikeyHeader({
         value: publicKeyMultibase!
       })
-      const registered = this._allowedKeyTypes.get(multibaseMultikeyHeader)
+      const registered = findRegisteredKeyType({
+        allowedKeyTypes: this._allowedKeyTypes,
+        publicKeyMultibase: publicKeyMultibase!
+      })
       if (!registered) {
         throw new Error(
           `Unsupported "multibaseMultikeyHeader", "${multibaseMultikeyHeader}".`
@@ -448,12 +481,12 @@ export class DidKeyDriver implements DidMethodDriver {
     // the verification key's suite was registered with
     // `enableEncryptionKeyDerivation: true` (opt-in, off by default)
     const { enableEncryptionKeyDerivation } =
-      this._allowedKeyTypes.get(
-        getMultibaseMultikeyHeader({
-          value: (verificationPublicKey as { publicKeyMultibase?: string })
-            .publicKeyMultibase!
-        })
-      ) ?? {}
+      findRegisteredKeyType({
+        allowedKeyTypes: this._allowedKeyTypes,
+        publicKeyMultibase: (
+          verificationPublicKey as { publicKeyMultibase?: string }
+        ).publicKeyMultibase!
+      }) ?? {}
     if (!keyAgreementKeyPair && enableEncryptionKeyDerivation) {
       ;({ keyAgreementKeyPair } = await getKeyAgreementKeyPair({
         verificationPublicKey
@@ -508,6 +541,6 @@ export class DidKeyDriver implements DidMethodDriver {
    * @returns {Promise<string>} Returns the key's id.
    */
   async computeId({ keyPair }: { keyPair: AbstractKeyPair }): Promise<string> {
-    return `did:key:${keyPair.fingerprint()}#${keyPair.fingerprint()}`
+    return `did:key:${keyPair.fingerprint()}#${getKeyIdFragment({ keyPair })}`
   }
 }

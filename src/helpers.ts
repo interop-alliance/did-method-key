@@ -11,7 +11,11 @@ import {
   type IPublicKey,
   type IVerificationMethodEntry
 } from '@interop/data-integrity-core'
-import type { FromMultibase } from './types.js'
+import type {
+  DidKeyFragmentSource,
+  FromMultibase,
+  RegisteredKeyType
+} from './types.js'
 
 /**
  * Normalizes a DID Document verification-relationship value (which the data
@@ -100,6 +104,29 @@ export function getDid({ keyPair }: { keyPair: any }): IDID {
   ) as IDID
 }
 
+/**
+ * Returns the fragment of a key's verification method id under its own
+ * `did:key`. A suite declares it as `didKeyFragment` on its key pairs.
+ * Otherwise the fragment is the key's fingerprint.
+ *
+ * @param options {object} - Options hashmap.
+ * @param options.keyPair {DidKeyFragmentSource} - The key pair.
+ *
+ * @returns {string} The key id fragment, without the `#`.
+ */
+export function getKeyIdFragment({
+  keyPair
+}: {
+  keyPair: DidKeyFragmentSource
+}): string {
+  if (keyPair.didKeyFragment) {
+    return keyPair.didKeyFragment
+  }
+  return keyPair.fingerprint
+    ? keyPair.fingerprint()
+    : keyPair.publicKeyMultibase!
+}
+
 export function setKeyPairId({
   keyPair,
   did
@@ -107,9 +134,7 @@ export function setKeyPairId({
   keyPair: any
   did: string
 }): void {
-  keyPair.id = keyPair.fingerprint
-    ? `${did}#${keyPair.fingerprint()}`
-    : `${did}#${keyPair.publicKeyMultibase}`
+  keyPair.id = `${did}#${getKeyIdFragment({ keyPair })}`
 }
 
 export async function getKeyAgreementKeyPair({
@@ -152,6 +177,39 @@ export function getMultibaseMultikeyHeader({
     throw new TypeError('"publicKeyMultibase" must be a string.')
   }
   return value.slice(0, 4)
+}
+
+/**
+ * Finds the registered key type whose multibase-multikey header is a prefix of
+ * a `publicKeyMultibase` value. The longest matching header wins.
+ *
+ * @param options {object} - Options hashmap.
+ * @param options.allowedKeyTypes {Map<string, RegisteredKeyType>} - The
+ *   driver's registry, keyed by multibase-multikey header.
+ * @param options.publicKeyMultibase {string} - The multibase-encoded public
+ *   key.
+ *
+ * @returns {RegisteredKeyType | undefined} The registered key type, if any.
+ */
+export function findRegisteredKeyType({
+  allowedKeyTypes,
+  publicKeyMultibase
+}: {
+  allowedKeyTypes: Map<string, RegisteredKeyType>
+  publicKeyMultibase: string
+}): RegisteredKeyType | undefined {
+  let registered: RegisteredKeyType | undefined
+  let matchedLength = 0
+  for (const [header, keyType] of allowedKeyTypes) {
+    if (
+      header.length > matchedLength &&
+      publicKeyMultibase.startsWith(header)
+    ) {
+      registered = keyType
+      matchedLength = header.length
+    }
+  }
+  return registered
 }
 
 export function addKeyAgreementKeyContext({
