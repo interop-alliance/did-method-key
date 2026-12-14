@@ -11,7 +11,8 @@
   `EcdsaKeyPairClass` of `@interop/ecdsa-multikey`. The `curve` option selects
   the curve.
 - `generate()` support for X25519, through `X25519KeyAgreementKey2020`. The
-  result is a keyAgreement-only DID Document.
+  result is a keyAgreement-only DID Document. A `seed` is used as the raw
+  X25519 secret.
 - README: a list of supported key types, and ECDSA and X25519 usage examples.
 - `use({ keyPairClass })` accepts a static `multibaseHeaders` array, for a suite
   that covers several key types. All its headers share one registry entry.
@@ -23,6 +24,9 @@
 - Registered multibase-multikey headers are matched as prefixes of the
   `publicKeyMultibase` (longest prefix wins), in place of a fixed 4-character
   slice. Headers may be any length.
+- README and JSDoc: `generate({ seed })` passes the seed to the suite
+  unchanged, with no domain separation. Callers derive a separate seed per
+  algorithm.
 
 ## 7.5.2 - 2026-11-07
 

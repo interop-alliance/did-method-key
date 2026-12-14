@@ -133,7 +133,12 @@ export class DidKeyDriver implements DidMethodDriver {
    * @param [options.seed] {Uint8Array} - An optional secret-key seed, passed
    *   through to the registered suite's `generate()` to deterministically
    *   derive the key pair. When omitted, the suite generates a random key pair.
-   *   A suite without deterministic generation (ECDSA, X25519) rejects it.
+   *   A suite without deterministic generation (ECDSA) rejects it. The driver
+   *   passes the seed to the suite unchanged and applies no domain separation.
+   *   Ed25519, X25519 and ML-DSA take a 32-byte seed and use it as is. Do not
+   *   reuse one seed across algorithms or parameter sets. Derive a separate
+   *   seed for each. The `@interop` did CLI shows caller-side derivation
+   *   (HKDF-SHA256 per algorithm).
    * @param [options.keyAgreementKeyPair] {object} - Optional keyAgreement key
    *   pair, passed through to `fromKeyPair()`.
    *

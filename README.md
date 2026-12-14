@@ -36,8 +36,8 @@ you register with [`use()`](#use).
 | ML-DSA-87 | `did:key:uki` | `MldsaKeyPairClass` | `@interop/mldsa-multikey` |
 
 All of these support resolution ([`get()`](#get)), [`fromKeyPair()`](#fromkeypair)
-and [`generate()`](#generate). Generating from a `seed` works for Ed25519 and
-ML-DSA. The ECDSA and X25519 suites reject a `seed`.
+and [`generate()`](#generate). Generating from a `seed` works for Ed25519,
+X25519 and ML-DSA. The ECDSA suite rejects a `seed`.
 
 Verification keys are represented as `Multikey` verification methods. An X25519
 key is represented as an `X25519KeyAgreementKey2020` under `keyAgreement`. The
@@ -311,12 +311,20 @@ It has no `verificationMethod`, `authentication` or `assertionMethod`, so
 `methodFor()` and `publicMethodFor()` throw for any purpose other than
 `keyAgreement`.
 
-Passing a `seed` to `generate()` throws a `TypeError`. To build a DID from a
-known X25519 secret, create the key pair yourself and pass it to
-`fromKeyPair()`:
+To generate deterministically, pass a 32-byte `seed`. It is used as the raw
+X25519 secret, so the same seed always produces the same DID:
 
 ```js
-const keyAgreementKeyPair = X25519KeyAgreementKey2020.fromRawSecret({ secret })
+const { didDocument } = await didKeyDriver.generate({ seed })
+```
+
+This is equivalent to building the key pair yourself with `fromRawSecret()` and
+passing it to `fromKeyPair()`:
+
+```js
+const keyAgreementKeyPair = X25519KeyAgreementKey2020.fromRawSecret({
+  secret: seed
+})
 const { didDocument } = await didKeyDriver.fromKeyPair({ keyAgreementKeyPair })
 ```
 
@@ -415,10 +423,27 @@ produces the same DID Document:
 const { didDocument } = await didKeyDriver.generate({ seed })
 ```
 
-The `seed` is passed through to the registered suite's `generate()`, so its
-required length and format are determined by that suite (for ed25519, a 32-byte
-`Uint8Array`). The ECDSA and X25519 suites have no deterministic generation and
-throw a `TypeError` when given a `seed`.
+The driver passes the `seed` to the registered suite's `generate()` unchanged.
+It applies no domain separation. Each suite decides how to use the seed:
+
+| Suite   | Seed                 | How it is used                          |
+| ------- | -------------------- | --------------------------------------- |
+| Ed25519 | 32-byte `Uint8Array` | The Ed25519 private seed, as is         |
+| X25519  | 32-byte `Uint8Array` | The raw X25519 secret, as is            |
+| ML-DSA  | 32-byte `Uint8Array` | The FIPS 204 key generation seed, as is |
+| ECDSA   | Not supported        | Throws a `TypeError`                    |
+
+Do not generate keys of different algorithms from one seed without deriving a
+separate seed for each. For example, an Ed25519 DID and an X25519 or ML-DSA key
+made from the same seed share secret material across algorithms. The same goes
+for ML-DSA keys of different parameter sets.
+
+The caller is responsible for this separation. The `@interop` did CLI is one
+example. It uses its secret seed directly for Ed25519. For other algorithms it
+derives a per-algorithm seed with HKDF-SHA256, an empty salt, and 32 bytes of
+output. The info string is `x25519-key-derivation` for X25519, and
+`ml-dsa-44-key-derivation`, `ml-dsa-65-key-derivation` or
+`ml-dsa-87-key-derivation` for ML-DSA.
 
 Any other option is also passed through to the suite's `generate()`. Examples
 are `curve` for [ECDSA](#ecdsa) and `algorithm` for [ML-DSA](#ml-dsa).

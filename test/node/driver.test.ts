@@ -586,13 +586,29 @@ describe('did:key method driver', () => {
       expect(fetchedDidDoc).toEqual(didDocument)
     })
 
-    it('rejects a seed for an X25519 suite', async () => {
+    it('deterministically generates an X25519 DID from a seed', async () => {
       const localDriver = driver()
       localDriver.use({ keyPairClass: X25519KeyAgreementKey2020 })
 
-      await expect(
-        localDriver.generate({ seed: new Uint8Array(32).fill(1) })
-      ).rejects.toThrow('"seed" is not supported')
+      const seed = new Uint8Array(32).fill(1)
+      const first: any = await localDriver.generate({ seed })
+      const second: any = await localDriver.generate({ seed })
+
+      expect(first.didDocument.id).toMatch(/^did:key:z6LS/)
+      // Same seed yields the same DID Document.
+      expect(first.didDocument).toEqual(second.didDocument)
+      // The seed is the raw X25519 secret.
+      const fromSecret = X25519KeyAgreementKey2020.fromRawSecret({
+        secret: seed
+      })
+      expect(first.didDocument.id).toBe(
+        `did:key:${fromSecret.publicKeyMultibase}`
+      )
+      // A different seed yields a different DID.
+      const other: any = await localDriver.generate({
+        seed: new Uint8Array(32).fill(2)
+      })
+      expect(other.didDocument.id).not.toBe(first.didDocument.id)
     })
 
     it('selects among ed25519, ECDSA and X25519 suites via keyType', async () => {
