@@ -10,6 +10,7 @@ import { X25519KeyAgreementKey2019 } from '@digitalbazaar/x25519-key-agreement-k
 import { MldsaKeyPairClass } from '@interop/mldsa-multikey'
 import { X25519KeyAgreementKey2020 } from '@interop/x25519-key-agreement-key'
 import { driver } from '../../src/index.js'
+import { mldsaTestVectors } from './mldsaVectors.js'
 
 const didKeyDriver = driver()
 didKeyDriver.use({
@@ -803,8 +804,7 @@ describe('did:key method driver', () => {
 
   describe('ML-DSA', () => {
     // the ML-DSA-44 example DID of the did:key specification
-    const ML_DSA_44_DID =
-      'did:key:ukCSKreMjUYGeZoNFZBqrhWBK8xoKjWUGUK5lbZnAq2SWrQwNvtsyaJbK_kaP6yykHLqELrNWHMVvSCTfVXcuVKgv-Nl-p4yci6u6rfyYGnzwS1QRLTdPd7l__P6FbRaDB_N9WX13wV0cJHFc5Ukqp7P9wg9TN7foWMgmiMamIYw3PMXowAIATwGopYTvK2batwAeZ0GVUBekVPN6cktARxfx8zQtdyD5vjArc8LdeIfTHkJYU4UQ_WzO4-BE9AUvVWwGEXhmBUJoOBOXmaWKc26v3Cbj-Wjh0JU72UHWLt6qXeenySCrhe1xWUn5ym98CrTy5F_sVvw0yKc5On1MNG3KnT45hfJzPuI26djZvITZur1oEql80JRbBUZ7Bu1vEzKQyZ6Eyp4BD1fN1PlItoeKnFwQEE4YxdX9Ch0ohVqY4y7pzHmYl-BvyKa7uQZJPxgaiEWOeHusygNqld4pdKUacUG37Q1lSmmcCzW2x4POMaNDbyUh5s6Ev0ErQyiphNsXIZMP0H4to3ceji8pMzZSY1SvEsqJlPlg7d_21pv11I_OlUs5tVN4egCiC4jvsXTV8dhV3SWF6ni3S8guecbXfqfWD9EVfkW61xig9YkJkfOJUbAsovNb2gy2i_5s87EuAnnSnCGQya_YKC6vieSTLdS0efmZzIVIvh1Ey43mJ_O5zDx1NT9vDHVy_l4-t4YfMBOaH7z2Xx15WVTwg4vsiBGv3uapYguCQCFAV8-UQrOdf_2YYuvZkc5DN8d7SAVlY44HvmSN9V7VbeccpcFwR_9stYx1OLboUV4g57vcVtLmFpy-e4VlRV2YRJVuECflzmjAvKyjjNhJ9t3fbHFEQkRcfD6Tenp0nrzHAXtnDs7djSR6UCVMWGCUOR4HKNM73AwoSx0gmx5gHMHyZOOC6pC7jOryM4CkjH8ZEpsnivksUvmLTZzjLRRAcgq-7pEhssZr4jmIM1hjaLPlQQftDzhsISkZLHY-2bm061OfkDCa6HUGxN2bx8vPKvt_v4N_83KcdbsG3XYTBUTPpJtZrHgL4gnqvqWPkOSBcXIrwYSNxA8KZW9x_IV6glg-HZ4s1BhQCqXwKCMum-xTqRB6PAY7gOi0yAef3mqORjZW9TtB0dsQgFG08szZGtByuO-sts9jKieqeU5EOcwYFY1AGDzJtvFaYYopkQ7i9dyTOuPDf1WXPnTJnJlurmqqEOZyyd8-OL8-IUCjAFvD1dNchOO4yGmQqfkCMBRA1EwuQ1ZjJMy-8hGtiG5BLIJrYuKObiSTQF-D0hTP3aD5PPggSQ4PVNciuBD-4BPzertlnc1UAmiAIPc1U1DCoGvdf0sNyJJoqat0nI1eCUilxZlIbQ3qKfifAslmQDHhdVTo-gzd0Qdj84NmHYYHyBgz-MDbq9E5qL5dFcUfG9d63QF35txa0x0LAvfHpHWO-tE34DFERZi2nRrwj8q323YCQW9DWYRjeKR6bPN2Aajan3veLwouWIVsHBpK_rIokdpAoFyhWvmaHsYCGdvDLKRPC0bEnhlQs2g4Bli3afuD3McEr4cNXPaLxST2Y6zzT20poUSYE5arAe5OCv5DOJJOGQ7aw-HgDwW2afhoHnD5Qb6_jD7MeH7mKH6_kcrSOLikg2fCBVmWAHr2kd4bLqz7Lt05Fb-trz34Hm1skJzEyCYApunbgXQiEQR7z4jMUmqFiXrGaUP2q-fwvDSfOkzvWIQDpDhMZ2_ASJslKSX6eCRp'
+    const ML_DSA_44_DID = mldsaTestVectors[0]!.did
 
     it('should get the DID Document for an ML-DSA-44 DID', async () => {
       const localDriver = driver()
@@ -842,6 +842,127 @@ describe('did:key method driver', () => {
       expect(key.id).toBe(keyId)
       expect(key.type).toBe('Multikey')
       expect(key['@context']).toBe('https://w3id.org/security/multikey/v1')
+    })
+
+    for (const { algorithm, multibaseHeader, did } of mldsaTestVectors) {
+      const publicKeyMultibase = did.slice('did:key:'.length)
+      const keyId = `${did}#vm`
+
+      it(`should get the DID Document for the ${algorithm} spec vector`, async () => {
+        const localDriver = driver()
+        localDriver.use({ keyPairClass: MldsaKeyPairClass })
+
+        expect(did.startsWith(`did:key:${multibaseHeader}`)).toBe(true)
+        const didDocument: any = await localDriver.get({ did })
+        expect(didDocument).toEqual({
+          '@context': [
+            'https://www.w3.org/ns/did/v1',
+            'https://w3id.org/security/multikey/v1'
+          ],
+          id: did,
+          verificationMethod: [
+            {
+              id: keyId,
+              type: 'Multikey',
+              controller: did,
+              publicKeyMultibase
+            }
+          ],
+          authentication: [keyId],
+          assertionMethod: [keyId],
+          capabilityDelegation: [keyId],
+          capabilityInvocation: [keyId]
+        })
+      })
+
+      it(`should resolve the ${algorithm} spec vector key by "vm"`, async () => {
+        const localDriver = driver()
+        localDriver.use({ keyPairClass: MldsaKeyPairClass })
+
+        const key: any = await localDriver.get({ url: keyId })
+        expect(key).toEqual({
+          '@context': 'https://w3id.org/security/multikey/v1',
+          id: keyId,
+          type: 'Multikey',
+          controller: did,
+          publicKeyMultibase
+        })
+      })
+
+      it(`should reject other fragments of the ${algorithm} spec vector`, async () => {
+        const localDriver = driver()
+        localDriver.use({ keyPairClass: MldsaKeyPairClass })
+
+        for (const fragment of [publicKeyMultibase, 'zQmInvalid', 'VM']) {
+          await expect(
+            localDriver.get({ url: `${did}#${fragment}` })
+          ).rejects.toMatchObject({ code: 'notFound' })
+        }
+      })
+    }
+
+    it('should reject a multibase value with no registered header', async () => {
+      const localDriver = driver()
+      localDriver.use({ keyPairClass: MldsaKeyPairClass })
+
+      // the last one is the ML-DSA-44 spec vector re-labeled as base58btc
+      const values = [
+        'u',
+        'uk',
+        'uAAAA',
+        `z${ML_DSA_44_DID.slice('did:key:u'.length)}`
+      ]
+      for (const value of values) {
+        await expect(
+          localDriver.get({ did: `did:key:${value}` })
+        ).rejects.toThrow('Unsupported "multibaseMultikeyHeader"')
+      }
+    })
+
+    it('should reject a multicodec header that is not ML-DSA', async () => {
+      const localDriver = driver()
+      localDriver.use({ keyPairClass: MldsaKeyPairClass })
+
+      // the fourth character holds the last four bits of the multicodec
+      // header, so "A" there names a different codec than ML-DSA-44
+      const publicKeyMultibase = ML_DSA_44_DID.slice('did:key:'.length)
+      for (const value of ['ukCA', `ukCA${publicKeyMultibase.slice(4)}`]) {
+        await expect(
+          localDriver.get({ did: `did:key:${value}` })
+        ).rejects.toThrow('Unsupported public key multikey header.')
+      }
+    })
+
+    it('should reject a value that is not valid base64url', async () => {
+      const localDriver = driver()
+      localDriver.use({ keyPairClass: MldsaKeyPairClass })
+
+      await expect(localDriver.get({ did: 'did:key:ukC*Q' })).rejects.toThrow(
+        'not a valid multibase string'
+      )
+    })
+
+    it('should reject a public key of the wrong length', async () => {
+      const localDriver = driver()
+      localDriver.use({ keyPairClass: MldsaKeyPairClass })
+
+      const publicKeyMultibase = ML_DSA_44_DID.slice('did:key:'.length)
+      const values = [
+        // truncated
+        publicKeyMultibase.slice(0, -4),
+        // extended
+        `${publicKeyMultibase}AAAA`
+      ]
+      for (const value of values) {
+        await expect(
+          localDriver.get({ did: `did:key:${value}` })
+        ).rejects.toThrow('ML-DSA-44 public key must be 1312 bytes.')
+      }
+
+      // an ML-DSA-44 key under the ML-DSA-65 header
+      await expect(
+        localDriver.get({ did: `did:key:ukS${publicKeyMultibase.slice(3)}` })
+      ).rejects.toThrow('ML-DSA-65 public key must be 1952 bytes.')
     })
 
     it('should generate a DID for each parameter set', async () => {
