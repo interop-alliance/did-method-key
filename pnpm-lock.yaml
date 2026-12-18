@@ -9,11 +9,11 @@ importers:
   .:
     dependencies:
       '@interop/data-integrity-core':
-        specifier: ^8.15.0
-        version: 8.15.0
+        specifier: ^8.16.0
+        version: 8.16.0
       '@interop/did-io':
         specifier: ^4.3.0
-        version: 4.3.0(@interop/data-integrity-core@8.15.0)
+        version: 4.3.0(@interop/data-integrity-core@8.16.0)
       '@interop/ed25519-verification-key':
         specifier: ^8.3.0
         version: 8.3.0
@@ -176,12 +176,12 @@ packages:
     resolution: {integrity: sha512-bV0Tgo9K4hfPCek+aMAn81RppFKv2ySDQeMoSZuvTASywNTnVJCArCZE2FWqpvIatKu7VMRLWlR1EazvVhDyhQ==}
     engines: {node: '>=18.18'}
 
-  '@interop/data-integrity-core@8.14.0':
-    resolution: {integrity: sha512-APxgtydewONmJi8Xex/RhrN7YUL5gYVFzu+ahy3xrH+ClBa2jjf7ZVzfRzasH4JSP6CJWFhUC86ttrG8HRviYQ==}
-    engines: {node: '>=24.0'}
-
   '@interop/data-integrity-core@8.15.0':
     resolution: {integrity: sha512-6HAaY0sWMe3WGZppby+6SoQ5B5ASo/kVzCei2UpV/kUklq3OXDPAR6195PdNVRCCvDSQjIhpzZH86/5/Gv1IOA==}
+    engines: {node: '>=24.0'}
+
+  '@interop/data-integrity-core@8.16.0':
+    resolution: {integrity: sha512-NFEatDAVFPcY888hOHAf0NEVsvAbQG0H1PZps99croPOlgYENcB+vRSXuR4fEm3wyf0skI1hx5SadLWK4/ZmWA==}
     engines: {node: '>=24.0'}
 
   '@interop/did-io@4.3.0':
@@ -1216,27 +1216,28 @@ snapshots:
 
   '@humanwhocodes/retry@0.4.3': {}
 
-  '@interop/data-integrity-core@8.14.0':
-    dependencies:
-      '@scure/base': 2.5.1
-
   '@interop/data-integrity-core@8.15.0':
     dependencies:
       '@scure/base': 2.5.1
 
-  '@interop/did-io@4.3.0(@interop/data-integrity-core@8.15.0)':
+  '@interop/data-integrity-core@8.16.0':
     dependencies:
-      '@interop/data-integrity-core': 8.15.0
+      '@noble/hashes': 2.5.0
+      '@scure/base': 2.5.1
+
+  '@interop/did-io@4.3.0(@interop/data-integrity-core@8.16.0)':
+    dependencies:
+      '@interop/data-integrity-core': 8.16.0
       '@interop/lru-memoize': 4.0.3
 
   '@interop/ecdsa-multikey@3.1.0':
     dependencies:
-      '@interop/data-integrity-core': 8.14.0
+      '@interop/data-integrity-core': 8.15.0
       '@scure/base': 2.5.1
 
   '@interop/ed25519-verification-key@8.3.0':
     dependencies:
-      '@interop/data-integrity-core': 8.14.0
+      '@interop/data-integrity-core': 8.15.0
       '@noble/ed25519': 3.3.0
       '@noble/hashes': 2.5.0
       '@scure/base': 2.5.1
@@ -1247,14 +1248,14 @@ snapshots:
 
   '@interop/mldsa-multikey@2.4.0':
     dependencies:
-      '@interop/data-integrity-core': 8.14.0
+      '@interop/data-integrity-core': 8.15.0
       '@noble/hashes': 2.5.0
       '@noble/post-quantum': 0.8.0
       '@scure/base': 2.5.1
 
   '@interop/x25519-key-agreement-key@5.5.0':
     dependencies:
-      '@interop/data-integrity-core': 8.14.0
+      '@interop/data-integrity-core': 8.15.0
       '@noble/curves': 2.5.0
       '@scure/base': 2.5.1
 
